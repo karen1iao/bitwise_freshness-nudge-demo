@@ -16,3 +16,4 @@ A four-step interactive demo of the freshness part of a meal planner app for bus
 ## Notes
 
 - Estimates are guides, not food safety checks. The app never says food is safe.
+- Part of a group project for MPCS 51240 Product Management at UChicago
