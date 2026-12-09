@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Freshness nudge: scan, estimate, confirm, set nudge</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#f4f1ea;color:#222;margin:0 auto;padding:16px;max-width:720px;line-height:1.4}
+h1{font-size:20px;margin:6px 0}h2{font-size:17px;margin:4px 0}
+.note{background:#fff8e1;border:1px solid #e6d28a;padding:8px 10px;border-radius:6px;font-size:13px}
+.frame{background:#fff;border-radius:10px;padding:14px;margin-top:10px}
+.card{background:#f9f8f4;border-radius:8px;padding:10px 12px;margin:6px 0;display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.block{display:block}
+.tag{font-size:12px;padding:2px 7px;border-radius:10px;background:#e8efe9;color:#2f5d46}
+.est{background:#e6e9f7;color:#334}.unk{background:#f8d7d2;color:#8a1f10}
+button{background:#2f5d46;color:#fff;border:0;border-radius:6px;padding:7px 12px;cursor:pointer;font-size:13px;margin:2px}
+button:disabled{opacity:.4;cursor:default}
+button.ghost{background:#fff;color:#2f5d46;border:1px solid #2f5d46}
+input{padding:6px;border:1px solid #bbb;border-radius:4px;margin:2px}
+.msg{font-size:13px;color:#555}.err{font-size:13px;color:#8a1f10}
+nav{display:flex;justify-content:space-between;margin-top:10px}
+.top{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#555}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#ccc;margin-left:4px;cursor:pointer}
+.dot.on{background:#2f5d46}
+</style></head><body>
+<header>
+  <h1>Freshness nudge: scan, estimate, confirm, set nudge</h1>
+  <p class="note">Demo with saved data. The label scan is simulated, and nothing is kept outside this page. Estimates are guides, and the app never says food is safe. Fixed demo date: 9 December 2026.</p>
+</header>
+<main>
+  <div class="top"><span id="count"></span><div id="dots"></div></div>
+  <section class="frame"><h2 id="title"></h2><p id="expl"></p><div id="stage"></div></section>
+  <nav><button class="ghost" id="prev" onclick="step(-1)">← Back</button><button id="next" onclick="step(1)">Next →</button></nav>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const TODAY=new Date(2026,11,9); // fixed demo date; use new Date() for live use
+const SHELF={spinach:5,'bell pepper':7,milk:7,chicken:2,rice:365,apple:21,'greek yogurt':14,bread:5};
+let items=[],nextId=1,confirmed=false,nudge={time:'18:00',on:true,saved:null},cur=0;
+
+const days=s=>Math.round((new Date(s+'T00:00')-TODAY)/864e5);
+const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+const fmt=s=>new Date(s+'T00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// Soonest expiry first; items with no date go to the bottom.
+const sorted=()=>[...items].sort((a,b)=>(a.useBy||'9999')<(b.useBy||'9999')?-1:1);
+const msg=(t,err)=>`<div class="${err?'err':'msg'}" id="msg">${t}</div>`;
+
+function estimate(){
+  items.forEach(it=>{if(!it.useBy){const k=Object.keys(SHELF).find(k=>it.name.toLowerCase().includes(k));
+    if(k){const d=new Date(TODAY);d.setDate(d.getDate()+SHELF[k]);it.useBy=iso(d);it.est=true;}}});}
+
+function scanForm(){
+  return `<div class="card block"><div><input id="nm" placeholder="Item, e.g. Spinach"> <input id="qty" placeholder="Qty" size="6"> <button onclick="scan()">Scan item</button></div>
+  ${msg('Scanned items wait here until the dates are estimated in step 2.')}</div>`;}
+function scan(){
+  const name=$('nm').value.trim();
+  if(!name){show(msg('Enter the item name. Nothing was scanned.',true));return;}
+  items.push({id:nextId++,name,qty:$('qty').value.trim()||'1',useBy:null,est:false});
+  confirmed=false;show();
+  // show() re-renders the list; the message above confirms the scan
+}
+
+function estimateView(){
+  estimate();
+  const rows=sorted().map(it=>{
+    if(it.useBy){
+      const n=days(it.useBy);
+      const tag=it.est?'<span class="tag est">Estimated</span>':'<span class="tag">Entered</span>';
+      return `<div class="card"><div><b>${esc(it.name)}</b> ${esc(it.qty)} · ${fmt(it.useBy)} ${tag}</div><span class="tag">${n<0?'Past date':n+' days'}</span></div>`;}
+    return `<div class="card"><div><b>${esc(it.name)}</b> <span class="tag unk">No estimate</span></div>
+      <div><input type="date" id="d${it.id}"> <button class="ghost" onclick="setDate(${it.id})">Set date</button></div></div>`;}).join('');
+  return rows||'<p class="msg">Nothing scanned yet. Go back to step 1.</p>';}
+function setDate(id){
+  const v=$('d'+id).value;
+  if(!v){show(msg('Pick a date. The item is still waiting, nothing was saved.',true));return;}
+  const it=items.find(i=>i.id===id);it.useBy=v;it.est=false;show();}
+
+function confirmView(){
+  const all=items.length&&items.every(i=>i.useBy);
+  const rows=sorted().map(it=>`<div class="card"><div><b>${esc(it.name)}</b> · ${it.useBy?fmt(it.useBy):'no date'}${it.est?' <span class="tag est">Estimated, check before using</span>':''}</div></div>`).join('');
+  if(confirmed)return rows+msg(`Confirmed. ${items.length} items are saved to your kitchen. <button class="ghost" onclick="unconfirm()">Edit</button>`);
+  return rows+`<button onclick="confirmAll()" ${all?'':'disabled'}>Confirm these dates</button>`+
+    msg(all?'Check each date. Confirm when they look right, or go back to step 2 to change one.':'Set the missing dates in step 2 before confirming.');}
+function confirmAll(){confirmed=true;show();}
+function unconfirm(){confirmed=false;show();}
+
+function nudgeView(){
+  if(!confirmed)return msg('Confirm the dates in step 3 first. The nudge uses confirmed items only.',true)+
+    `<div class="card block"><div>Time <input type="time" id="ntime" value="${nudge.time}" disabled> <label><input type="checkbox" id="non" disabled> On</label> <button disabled>Save nudge</button></div></div>`;
+  return `<div class="card block"><div>Time <input type="time" id="ntime" value="${nudge.time}"> <label><input type="checkbox" id="non" ${nudge.on?'checked':''}> On</label> <button onclick="saveNudge()">Save nudge</button></div>
+  ${nudge.saved?msg(nudge.saved):msg('One nudge a day, at the time you set. Nothing is sent until you save.')}</div>`;}
+function saveNudge(){
+  nudge.time=$('ntime').value;nudge.on=$('non').checked;
+  if(!nudge.on){nudge.saved='Nudges are off.';show();return;}
+  const first=sorted().find(i=>i.useBy&&days(i.useBy)>=0);
+  nudge.saved=first?`Nudge saved: ${nudge.time} daily. Tonight it will name your ${first.name.toLowerCase()} (${fmt(first.useBy)}).`:'Nudge saved. Nothing is expiring soon, so no nudge will send yet.';
+  show();}
+
+const FRAMES=[
+ {t:'1. Scan item',x:'The student scans an item. Nothing is final until they confirm.',r:()=>scanForm()+`<div class="card block">${items.length?sorted().map(i=>`<div>${esc(i.name)} · ${esc(i.qty)} scanned</div>`).join(''):'No items scanned yet.'}</div>`},
+ {t:'2. Estimate expiration dates',x:'Each item gets an estimate, marked "Estimated." Soonest expiry is at the top. Items the app can\'t estimate ask for a date.',r:estimateView},
+ {t:'3. Confirm',x:'The student checks the list and confirms it. Editing a date returns to step 2.',r:confirmView},
+ {t:'4. Set nudge time',x:'The student picks the time of one dinnertime nudge a day, or turns it off. Nudges use confirmed items only.',r:nudgeView}
+];
+
+function show(extra){
+  $('count').textContent=`Step ${cur+1} of ${FRAMES.length}`;
+  $('title').textContent=FRAMES[cur].t;$('expl').textContent=FRAMES[cur].x;
+  $('dots').innerHTML=FRAMES.map((_,i)=>`<span class="dot ${i===cur?'on':''}" onclick="go(${i})"></span>`).join('');
+  $('prev').disabled=cur===0;$('next').disabled=cur===FRAMES.length-1;
+  $('stage').innerHTML=FRAMES[cur].r()+(extra||'');}
+function go(i){cur=Math.max(0,Math.min(FRAMES.length-1,i));show();}
+function step(d){go(cur+d);}
+show();
+</script></body></html>
