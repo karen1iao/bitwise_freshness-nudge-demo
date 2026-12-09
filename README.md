@@ -1,6 +1,6 @@
 # Freshness nudge: scan, estimate, confirm, set nudge
 
-A four-step interactive demo of the freshness part of a meal planner app for busy college students (team stories F1 to F3).
+A four-step interactive demo of the freshness part of a meal planner app for busy college students.
 
 1. **Scan item.** The student adds an item from a (simulated) label scan.
 2. **Estimate expiration dates.** Each item gets an estimate marked "Estimated." Soonest expiry is at the top. Items with no known shelf life ask for a date.
