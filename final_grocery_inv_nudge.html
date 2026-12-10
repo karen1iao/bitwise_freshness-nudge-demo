@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BiteWise: freshness nudge demo</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#e7e3da;margin:0;padding:16px;color:#222}
+.wrap{max-width:380px;margin:0 auto}
+.note{background:#fff8e1;border:1px solid #e6d28a;padding:8px 10px;border-radius:6px;font-size:13px;margin-bottom:10px}
+.phone{height:680px;border:10px solid #222;border-radius:36px;background:#f4f1ea;display:flex;flex-direction:column;overflow:hidden}
+.brand{padding:12px 14px;background:#2f5d46;color:#fff;font-weight:bold;font-size:16px;letter-spacing:.5px}
+.screen{flex:1;overflow:auto;padding:14px}
+h1{font-size:18px;margin:4px 0 8px}h2{font-size:15px;margin:10px 0 6px}
+.card{background:#fff;border-radius:10px;padding:10px;margin:6px 0;font-size:14px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+.tag{font-size:11px;padding:2px 6px;border-radius:10px;background:#e8efe9;color:#2f5d46}
+.est{background:#e6e9f7;color:#334}.unk{background:#f8d7d2;color:#8a1f10}
+.steps{display:flex;gap:4px;margin-bottom:8px}.steps button{flex:1;font-size:11px;padding:5px 2px}
+button{background:#2f5d46;color:#fff;border:0;border-radius:8px;padding:8px 10px;font-size:13px;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+button.ghost{background:#fff;color:#2f5d46;border:1px solid #2f5d46}
+button.off{background:#ddd;color:#555}
+input,select{padding:6px;border:1px solid #bbb;border-radius:6px;font-size:14px;width:100%;box-sizing:border-box;margin:3px 0}
+label{font-size:14px;display:block;margin:3px 0}
+.msg{font-size:12px;color:#555;margin-top:6px}.err{font-size:12px;color:#8a1f10;margin-top:6px}
+nav.bottom{display:flex;border-top:1px solid #ddd;background:#fff}
+nav.bottom button{flex:1;background:none;color:#666;border-radius:0;padding:10px 0;font-size:12px}
+nav.bottom button.on{color:#2f5d46;font-weight:bold}
+</style></head><body>
+<div class="wrap">
+<div class="note">BiteWise demo with saved data. The receipt scan is simulated, and nothing is kept outside this page. Estimates are guides, not food safety checks. Fixed demo date: 9 December 2026.</div>
+<div class="phone">
+  <div class="brand">🥬 BiteWise</div>
+  <div class="screen" id="screen"></div>
+  <nav class="bottom">
+    <button id="tab-kitchen" onclick="setTab('kitchen')">🥬 Kitchen</button>
+    <button id="tab-dinner" onclick="setTab('dinner')">🍽️ Dinner recipe</button>
+    <button id="tab-profile" onclick="setTab('profile')">👤 Profile</button>
+  </nav>
+</div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const TODAY=new Date(2026,11,9); // fixed demo date; use new Date() for live use
+const SHELF={spinach:5,'bell pepper':7,'greek yogurt':14,'ground beef':2,sourdough:5,milk:7,chicken:2,rice:365,apple:21};
+const RECEIPT=[
+ {name:'Spinach',qty:'1 bag',raw:'SPINACH BBG'},
+ {name:'Greek yogurt',qty:'1 tub',raw:'GRK YOGURT'},
+ {name:'Ground beef',qty:'400 g',raw:'GRND BF 400G'},
+ {name:'Sourdough',qty:'1 loaf',raw:'SOURDOUGH'},
+ {name:'Bell pepper',qty:'2',raw:'BELL PEP'}];
+const ALLERGIES=['None','Peanuts','Tree nuts','Dairy','Eggs','Wheat','Fish','Shellfish','Soy'];
+const DIETS=['Vegetarian','Vegan','Gluten-free','Halal','Kosher'];
+
+let tab='kitchen',step=0,items=[],scanned=false,confirmed=false,
+  nudge={time:'18:00',on:true,saved:null,at:null},
+  profile={name:'',age:'',weight:'',unit:'lb',allergies:['None'],diets:[],other:'',minutes:30,effort:'easy'};
+
+const days=s=>Math.round((new Date(s+'T00:00')-TODAY)/864e5);
+const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+const fmt=s=>new Date(s+'T00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const soonFirst=(a,b)=>(a.useBy||'9999')<(b.useBy||'9999')?-1:1;
+const sorted=()=>[...items].sort(soonFirst);
+
+function estimate(){
+  items.forEach(it=>{if(!it.useBy&&!it.unsure){const k=Object.keys(SHELF).find(k=>it.name.toLowerCase().includes(k));
+    if(k){const d=new Date(TODAY);d.setDate(d.getDate()+SHELF[k]);it.useBy=iso(d);it.est=true;}}});}
+
+function setTab(t){tab=t;render();}
+function goStep(n){step=n;render();}
+
+function render(){
+  document.querySelectorAll('nav.bottom button').forEach(b=>b.classList.remove('on'));
+  $('tab-'+tab).classList.add('on');
+  $('screen').innerHTML=tab==='kitchen'?kitchenView():tab==='dinner'?dinnerView():profileView();
+  if($('cd'))startCountdown();
+}
+
+/* ---------- Kitchen ---------- */
+const STEPS=['🧾 Scan receipt','Estimate dates','Confirm','⏰ Nudge time'];
+function kitchenView(){
+  const pills=`<div class="steps">${STEPS.map((s,i)=>`<button class="${i===step?'':'ghost'}" onclick="goStep(${i})">${i+1}. ${s}</button>`).join('')}</div>`;
+  return `<h1>🍓 Kitchen ✨</h1>${pills}`+[scanView,estimateView,confirmView,nudgeView][step]();
+}
+function scanView(){
+  const lines=scanned?items.map(it=>`<div class="card row"><div class="row" style="flex:1"><small>${esc(it.raw)} →</small> <input value="${esc(it.name)}" onchange="editItem(${it.id},'name',this.value)" style="width:45%"> <input value="${esc(it.qty)}" onchange="editItem(${it.id},'qty',this.value)" style="width:25%">${it.unsure?' <span class="tag unk">Unsure</span>':''}</div>
+    ${it.unsure?`<button class="ghost" onclick="removeLine(${it.id})">Remove</button>`:''}</div>`).join('')
+    :'<p class="msg">No receipt scanned yet.</p>';
+  return `<div class="card"><button onclick="scanReceipt()">📸 Scan receipt (simulated)</button>
+    <div class="msg">Lines are read as plain names. Unsure lines are flagged. Prices and tax are ignored.</div></div>
+    ${lines}${scanned?`<button onclick="goStep(1)" style="width:100%">🔮 Estimate dates →</button>`:''}`;
+}
+function scanReceipt(){items=RECEIPT.map(r=>({id:Math.random(),...r,useBy:null,est:false}));scanned=true;confirmed=false;render();}
+function editItem(id,field,v){const it=items.find(i=>i.id===id);if(it&&v.trim())it[field]=v.trim();}
+function removeLine(id){items=items.filter(i=>i.id!==id);render();}
+function estimateView(){
+  if(!scanned)return '<p class="msg">Scan a receipt first.</p>';
+  estimate();
+  const rows=sorted().map(it=>it.useBy
+    ?`<div class="card row"><div><b>${esc(it.name)}</b></div><div class="row"><input type="date" value="${it.useBy}" onchange="setDateEdit(${it.id},this.value)" style="width:auto">${it.est?'<span class="tag est">Estimated</span>':'<span class="tag">Entered</span>'}</div></div>`
+    :`<div class="card"><div class="row"><b>${esc(it.name)}</b><span class="tag unk">No estimate</span></div>
+      <div class="row"><input type="date" id="d${it.id}" style="width:auto"><button class="ghost" onclick="setDate(${it.id})">Set</button></div></div>`).join('');
+  return `<div class="msg">Soonest expiry at the top.</div>${rows}<button onclick="goStep(2)" style="width:100%;margin-top:8px">Confirm list →</button>`;
+}
+function setDateEdit(id,v){const it=items.find(i=>i.id===id);if(!v)return;it.useBy=v;it.est=false;render();}
+function setDate(id){const v=$('d'+id).value;if(!v){alert_('Pick a date. The item is still waiting.');return;}
+  const it=items.find(i=>i.id===id);it.useBy=v;it.est=false;render();}
+function alert_(t){const s=$('screen');s.insertAdjacentHTML('beforeend',`<div class="err">${t}</div>`);}
+function confirmView(){
+  if(!scanned)return '<p class="msg">Scan a receipt first.</p>';
+  const all=items.length&&items.every(i=>i.useBy);
+  const rows=sorted().map(it=>`<div class="card row"><div><b>${esc(it.name)}</b> · ${it.useBy?fmt(it.useBy):'no date'}${it.est?' <span class="tag est">Estimated, check before using</span>':''}</div></div>`).join('');
+  if(confirmed)return rows+`<div class="msg">Confirmed. ${items.length} items are in your kitchen.</div><button class="ghost" onclick="unconfirm()">Edit dates</button>`;
+  return rows+`<button onclick="confirmAll()" style="width:100%" ${all?'':'disabled'}>Confirm these dates</button>
+    <div class="msg">${all?'Check each date, then confirm.':'Set the missing dates in step 2 before confirming.'}</div>`;
+}
+function confirmAll(){confirmed=true;render();}
+function unconfirm(){confirmed=false;step=1;render();}
+function nudgeView(){
+  if(!confirmed)return `<div class="err">Confirm the dates in step 3 first. The nudge uses confirmed items only.</div>`;
+  return `<div class="card"><label>Time <input type="time" id="ntime" value="${nudge.time}"></label>
+    <label><input type="checkbox" id="non" ${nudge.on?'checked':''}> Nudge on</label>
+    <button onclick="saveNudge()" style="width:100%">⏰ Save nudge</button>
+    <div class="msg">One nudge a day, at the time you set.</div></div>
+    ${nudge.saved?`<div class="card">${esc(nudge.saved)}</div>`:''}
+    ${nudge.at?`<div class="card"><div class="msg">Time until your next nudge</div><div id="cd" style="font-size:22px;font-weight:bold;text-align:center">--:--:--</div></div>`:''}`;
+}
+let cdTimer=null;
+function nextNudgeAt(t){const[h,m]=t.split(':').map(Number);const d=new Date();d.setHours(h,m,0,0);if(d<=new Date())d.setDate(d.getDate()+1);return d;}
+function tick(){const el=$('cd');if(!el||!nudge.at){clearInterval(cdTimer);return;}
+  const ms=nudge.at-new Date();
+  if(ms<=0){el.textContent='Nudge time!';clearInterval(cdTimer);return;}
+  const x=Math.floor(ms/1000),pad=n=>String(n).padStart(2,'0');
+  el.textContent=`${pad(Math.floor(x/3600))}:${pad(Math.floor(x%3600/60))}:${pad(x%60)}`;}
+function startCountdown(){clearInterval(cdTimer);cdTimer=setInterval(tick,1000);tick();}
+function saveNudge(){
+  nudge.time=$('ntime').value;nudge.on=$('non').checked;
+  if(!nudge.on){nudge.saved='Nudges are off.';nudge.at=null;clearInterval(cdTimer);render();return;}
+  nudge.at=nextNudgeAt(nudge.time);
+  const first=sorted().find(i=>i.useBy&&days(i.useBy)>=0);
+  nudge.saved=first?`Saved: ${nudge.time} daily. It will name your ${first.name.toLowerCase()} (${fmt(first.useBy)}).`:'Saved. Nothing is expiring soon, so no nudge will send yet.';
+  render();startCountdown();}
+
+/* ---------- Dinner recipe ---------- */
+function dinnerView(){
+  const f=profile;
+  const filters=[...f.allergies.filter(a=>a!=='None').map(a=>'No '+a.toLowerCase()),...f.diets.map(d=>d),f.other?esc(f.other):null].filter(Boolean);
+  const confirmedItems=confirmed?sorted().filter(i=>i.useBy):[];
+  return `<h1>🥞 Dinner recipe ✨</h1>
+    <div class="card"><b>🎀 Your filters</b><div class="msg">${filters.length?filters.join(' · '):'No restrictions set'} · under ${f.minutes} min · ${f.effort}</div></div>
+    <div class="card"><b>🍒 Use first</b>${confirmedItems.length?confirmedItems.slice(0,3).map(i=>`<div>${esc(i.name)} · ${fmt(i.useBy)}</div>`).join(''):'<div class="msg">Confirm your kitchen in the Kitchen tab to see what to use first.</div>'}</div>
+    <div class="msg">Recipe suggestions are not built in this demo. The screen shows the filters and expiring items the recipes would start from.</div>`;
+}
+
+/* ---------- Profile ---------- */
+function profileView(){
+  const p=profile;
+  return `<h1>🐦 Profile ✨</h1>
+  <div class="card">
+    <label>Name <input id="pn" value="${esc(p.name)}"></label>
+    <label>Age <input id="pa" type="number" value="${esc(p.age)}"></label>
+    <label>Weight <input id="pw" type="number" value="${esc(p.weight)}" style="width:70%;display:inline"> <select id="pu" style="width:25%;display:inline"><option ${p.unit==='lb'?'selected':''}>lb</option><option ${p.unit==='kg'?'selected':''}>kg</option></select></label>
+    <label>Max cooking time (min) <input id="pm" type="number" value="${p.minutes}"></label>
+    <label>Effort <select id="pe"><option ${p.effort==='easy'?'selected':''}>easy</option><option ${p.effort==='medium'?'selected':''}>medium</option><option ${p.effort==='hard'?'selected':''}>hard</option></select></label>
+  </div>
+  <div class="card"><b>🌸 Allergies</b> <span class="msg">Choose None or at least one.</span>
+    ${ALLERGIES.map(a=>`<label><input type="checkbox" class="al" value="${a}" ${p.allergies.includes(a)?'checked':''}> ${a}</label>`).join('')}</div>
+  <div class="card"><b>🌿 Diet</b>
+    ${DIETS.map(d=>`<label><input type="checkbox" class="di" value="${d}" ${p.diets.includes(d)?'checked':''}> ${d}</label>`).join('')}
+    <label>Other restriction <input id="po" value="${esc(p.other)}"></label></div>
+  <button onclick="saveProfile()" style="width:100%">💾 Save profile</button>
+  <div id="pmsg" class="msg">Saved profile applies to the Dinner recipe tab.</div>`;
+}
+function saveProfile(){
+  const al=[...document.querySelectorAll('.al:checked')].map(c=>c.value);
+  if(!al.length){$('pmsg').className='err';$('pmsg').textContent='Choose None or at least one allergy. Nothing was saved.';return;}
+  profile={name:$('pn').value.trim(),age:$('pa').value,weight:$('pw').value,unit:$('pu').value,
+    allergies:al.length>1&&al.includes('None')?al.filter(a=>a!=='None'):al,
+    diets:[...document.querySelectorAll('.di:checked')].map(c=>c.value),
+    other:$('po').value.trim(),minutes:Number($('pm').value)||30,effort:$('pe').value};
+  $('pmsg').className='msg';$('pmsg').textContent='Saved.';}
+
+render();
+</script></body></html>
